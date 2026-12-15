@@ -52,16 +52,16 @@ def visible_arks(p: Principal) -> Select:
     if not p.is_system:
         stmt = stmt.where(Ark.naan == p.naan)
     if not p.is_naan_wide:
+        stmt = stmt.where(
+            Ark.shoulder_id.in_(
+                select(Shoulder.id).where(Shoulder.manager_id == p.manager_id)
+            )
+        )
         # A principal pinned to a shoulder sees only that one, narrowed the same way
-        # as what it may mint into.
+        # as what it may mint into. It narrows the organisation's shoulders rather
+        # than replacing them, so a shoulder that moved away in a succession drops out.
         if p.shoulder_id is not None:
             stmt = stmt.where(Ark.shoulder_id == p.shoulder_id)
-        else:
-            stmt = stmt.where(
-                Ark.shoulder_id.in_(
-                    select(Shoulder.id).where(Shoulder.manager_id == p.manager_id)
-                )
-            )
     return stmt
 
 

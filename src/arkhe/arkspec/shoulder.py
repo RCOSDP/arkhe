@@ -92,3 +92,24 @@ def split_shoulder(name: str) -> tuple[str, str]:
         if char.isdigit():
             return name[: i + 1], name[i + 1 :]
     return "", name
+
+
+def parse_shoulder_ref(text: str) -> tuple[str, str]:
+    """Read a shoulder named by a caller as (naan, shoulder).
+
+    A shoulder is stored with its leading slash ("/r7"), while it is shown with its NAAN
+    ("99999/r7"), and people also write it bare ("r7"). All three name the same
+    shoulder, so all three are accepted:
+
+      "r7"        -> ("", "/r7")
+      "/r7"       -> ("", "/r7")
+      "99999/r7"  -> ("99999", "/r7")
+
+    The NAAN is returned rather than dropped so the caller can check it against the
+    shoulder it finds; a NAAN that does not match must not be ignored. Nothing is
+    validated here: a string that names no shoulder simply finds none.
+    """
+    naan, sep, rest = text.partition("/")
+    if sep and naan:
+        return naan, "/" + rest.lstrip("/")
+    return "", "/" + text.lstrip("/")

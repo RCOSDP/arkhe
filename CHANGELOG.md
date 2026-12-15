@@ -35,6 +35,23 @@ breaking in a system whose identifiers cannot be reissued.
 
 ### Fixed
 
+- **A client pinned to a shoulder could touch the ARKs of every other shoulder in its
+  organisation** ([#17](https://github.com/RCOSDP/arkhe/issues/17)). The pin held for
+  minting and importing, but `authz.assert_may_touch` and `authz.visible_arks` checked only
+  the NAAN and the organisation, so such a client could repoint, publish, withdraw, hold
+  and read the ARKs of another shoulder in the same organisation. With one system per
+  shoulder, a leaked credential for one system could take over the other's identifiers.
+  Both now follow the pin; `visible_arks` reuses the reach of `queries.visible_arks`
+  instead of writing it out a second time, which is how the pin had been left out.
+  Everywhere the pin is checked, it now narrows the organisation's reach instead of
+  replacing it, so a request authenticated before a succession cannot touch the ARKs
+  whose shoulder has just moved to the successor.
+- **Naming one's own shoulder as `r7` or `99999/r7` was refused as out of reach
+  (ARKHE-1302)** ([#17](https://github.com/RCOSDP/arkhe/issues/17)). Shoulders are stored
+  as `/r7` and the request was compared as sent, so only that spelling matched, while
+  `arkhe shoulder list` shows `99999/r7`. All three are now accepted; a NAAN written in
+  the request has to be the shoulder's own, and naming it also settles a shoulder spelt
+  the same under several NAANs for the system administrator.
 - **An organisation's `purge` left nothing in the audit log.** When 0.4.0 opened
   `purge` to anyone within reach, it counted the audit log among the bindings that
   remained, but the audit log records only principals that reach NAAN scope or wider.

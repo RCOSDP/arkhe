@@ -35,6 +35,7 @@ from arkhe.arkspec.naming import (
 from arkhe.arkspec.shoulder import (
     InvalidShoulder,
     generate_shoulder,
+    parse_shoulder_ref,
     shoulder_capacity,
     split_shoulder,
     validate_shoulder,
@@ -345,6 +346,21 @@ def test_first_digit_convention_splits_without_a_separator():
     assert split_shoulder("kb1k4m2p9x") == ("kb1", "k4m2p9x")
     assert split_shoulder("bb1z93ht2dv2") == ("bb1", "z93ht2dv2")
     assert split_shoulder("nodigits") == ("", "nodigits")
+
+
+@pytest.mark.parametrize(
+    "src,want",
+    [
+        ("r7", ("", "/r7")),  # bare
+        ("/r7", ("", "/r7")),  # as stored
+        ("99999/r7", ("99999", "/r7")),  # as listed, with its NAAN
+        ("99999//r7", ("99999", "/r7")),
+    ],
+)
+def test_a_shoulder_can_be_named_in_each_form_it_is_shown_in(src, want):
+    """Stored as "/r7", listed as "99999/r7", written by people as "r7". Comparing
+    only one of them refused a principal its own shoulder."""
+    assert parse_shoulder_ref(src) == want
 
 
 # --------------------------------------------------------------------------

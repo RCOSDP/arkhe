@@ -17,6 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from arkhe import errors
+from arkhe.arkspec.shoulder import parse_shoulder_ref
 from arkhe.auth.errors import Forbidden, InsufficientScope
 from arkhe.auth.principal import Principal
 from arkhe.db.models import (
@@ -29,6 +30,7 @@ from arkhe.db.models import (
     ShoulderStatus,
     UnknownSubject,
 )
+from arkhe.domain.queries import visible_arks as reach_of
 from arkhe.errors import ApiError
 
 
@@ -109,16 +111,30 @@ def shoulder_for(session: Session, principal: Principal, requested: str | None) 
     The shoulder in the request is optional. Omitted, the organisation's
     default_shoulder is used; named, it is only checked against the principal's reach
     and never widens it.
+
+    It may be written "r7", "/r7" or "99999/r7" (see parse_shoulder_ref). The stored
+    form is "/r7" and the listings show "99999/r7"; comparing the request as sent
+    refused a principal its own shoulder unless it happened to use the stored form.
+    A NAAN written in the request narrows the search like any other condition, so a
+    NAAN out of reach finds nothing rather than being ignored.
     """
+    naan, name = parse_shoulder_ref(requested) if requested else ("", "")
+
     if principal.is_naan_wide:
         # A NAAN-level principal (or the system administrator, over every NAAN) may
         # use any of them, but has to name one: with no default, nobody mints into
         # another organisation's shoulder by accident.
         if not requested:
             raise Invalid(errors.SHOULDER_REQUIRED, authority=principal.authority)
-        stmt = select(Shoulder).where(Shoulder.shoulder == requested)
+        if naan and not principal.reaches_naan(naan):
+            raise Forbidden(errors.OUT_OF_REACH, target=requested)
+        stmt = select(Shoulder).where(Shoulder.shoulder == name)
         if not principal.is_system:
             stmt = stmt.where(Shoulder.naan == principal.naan)
+        if naan:
+            # Naming the NAAN is also how the system administrator settles a shoulder
+            # spelt the same under several NAANs.
+            stmt = stmt.where(Shoulder.naan == naan)
         found = session.scalars(stmt).all()
         if not found:
             raise Invalid(errors.SHOULDER_UNKNOWN, shoulder=requested)
@@ -144,7 +160,12 @@ def shoulder_for(session: Session, principal: Principal, requested: str | None) 
         fixed = session.get(Shoulder, principal.shoulder_id)
         if fixed is None:
             raise Forbidden(errors.NO_ORGANISATION, shoulder_id=principal.shoulder_id)
-        if requested and requested != fixed.shoulder:
+        if fixed.manager_id != manager.id:
+            # The pin narrows the organisation's reach; it never stands in for it. A
+            # shoulder that has moved to another organisation (succession) is out of
+            # reach even for a principal pinned to it.
+            raise Forbidden(errors.OUT_OF_REACH, target=fixed.shoulder)
+        if requested and (name != fixed.shoulder or naan not in ("", fixed.naan)):
             raise Forbidden(errors.OUT_OF_REACH, target=requested)
         return fixed
 
@@ -153,13 +174,14 @@ def shoulder_for(session: Session, principal: Principal, requested: str | None) 
             raise Invalid(errors.NO_DEFAULT_SHOULDER)
         return session.get(Shoulder, manager.default_shoulder_id)
 
-    found = session.scalar(
-        select(Shoulder).where(
-            Shoulder.naan == principal.naan,
-            Shoulder.shoulder == requested,
-            Shoulder.manager_id == manager.id,
-        )
+    stmt = select(Shoulder).where(
+        Shoulder.naan == principal.naan,
+        Shoulder.shoulder == name,
+        Shoulder.manager_id == manager.id,
     )
+    if naan:
+        stmt = stmt.where(Shoulder.naan == naan)
+    found = session.scalar(stmt)
     if found is None:
         # Naming another organisation's shoulder is refused the same way as one that
         # does not exist, so nothing reveals which is which.
@@ -187,12 +209,12 @@ def assert_reaches_shoulder(session: Session, principal: Principal, shoulder: Sh
         raise Forbidden(errors.OUT_OF_REACH, target=shoulder.naan)
     if principal.is_naan_wide:
         return
-    if principal.shoulder_id is not None:
-        if principal.shoulder_id != shoulder.id:
-            raise Forbidden(errors.OUT_OF_REACH, target=shoulder.shoulder)
-        return
     if principal.manager_id is None or shoulder.manager_id != principal.manager_id:
         # Refused without revealing whether it exists, as in shoulder_for.
+        raise Forbidden(errors.OUT_OF_REACH, target=shoulder.shoulder)
+    # The pin narrows the organisation's reach and never replaces it, so the
+    # organisation is checked first even for a pinned principal.
+    if principal.shoulder_id is not None and principal.shoulder_id != shoulder.id:
         raise Forbidden(errors.OUT_OF_REACH, target=shoulder.shoulder)
 
 
@@ -228,6 +250,11 @@ def assert_may_touch(session: Session, principal: Principal, ark: Ark) -> None:
     M3: arklet's update did not look at the shoulder at all, so the target of any ARK
     under the same NAAN could be rewritten. That is worse than minting: it is taking
     over a persistent identifier.
+
+    The reach is the same four tiers as assert_reaches_shoulder. A principal pinned to
+    a shoulder touches only that shoulder's ARKs, within its organisation: checking the
+    organisation alone let a leaked credential for one system repoint another system's
+    ARKs in the same organisation.
     """
     if not principal.reaches_naan(ark.naan):
         raise Forbidden(errors.OUT_OF_REACH, target=ark.ark, reason="another NAAN")
@@ -236,17 +263,26 @@ def assert_may_touch(session: Session, principal: Principal, ark: Ark) -> None:
     shoulder = ark.shoulder or session.get(Shoulder, ark.shoulder_id)
     if principal.manager_id is None or shoulder.manager_id != principal.manager_id:
         raise Forbidden(errors.OUT_OF_REACH, target=ark.ark)
+    # Checked after the organisation, not instead of it. A request authenticated before
+    # a succession keeps its Principal; with the shoulder alone compared, it could still
+    # touch ARKs whose shoulder had just moved to the successor.
+    if principal.shoulder_id is not None and ark.shoulder_id != principal.shoulder_id:
+        raise Forbidden(errors.OUT_OF_REACH, target=ark.ark)
 
 
 def visible_arks(session: Session, principal: Principal, keys: list[str]):
-    """M4: reads are bounded by reach too."""
-    stmt = select(Ark).where(Ark.ark.in_(keys)).options(selectinload(Ark.shoulder))
-    if not principal.is_system:
-        stmt = stmt.where(Ark.naan == principal.naan)
-    if not principal.is_naan_wide:
-        stmt = stmt.join(Shoulder, Ark.shoulder_id == Shoulder.id).where(
-            Shoulder.manager_id == principal.manager_id
-        )
+    """M4: reads are bounded by reach too.
+
+    The reach is queries.visible_arks, the one the lists and statistics use. This
+    function once wrote it out again and left out the pinned shoulder, so a pinned
+    principal could read and fetch for update the ARKs of every shoulder in its
+    organisation.
+    """
+    stmt = (
+        reach_of(principal)
+        .where(Ark.ark.in_(keys))
+        .options(selectinload(Ark.shoulder))
+    )
     return session.scalars(stmt).all()
 
 

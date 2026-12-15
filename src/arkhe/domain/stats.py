@@ -187,10 +187,10 @@ def _visible_shoulders(p: Principal):
     if not p.is_system:
         stmt = stmt.where(Shoulder.naan == p.naan)
     if not p.is_naan_wide:
+        # The pin narrows the organisation's shoulders; it does not replace them.
+        stmt = stmt.where(Shoulder.manager_id == p.manager_id)
         if p.shoulder_id is not None:
             stmt = stmt.where(Shoulder.id == p.shoulder_id)
-        else:
-            stmt = stmt.where(Shoulder.manager_id == p.manager_id)
     return stmt
 
 
