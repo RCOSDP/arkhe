@@ -31,6 +31,19 @@
 
 ### 修正
 
+- **shoulder に固定したクライアントが、同じ組織のほかの shoulder の ARK に触れられた**
+  （[#17](https://github.com/RCOSDP/arkhe/issues/17)）。固定は採番と取り込みにしか効いて
+  おらず、`authz.assert_may_touch` と `authz.visible_arks` は NAAN と組織しか見ていなかった。
+  そのため、同じ組織のほかの shoulder の ARK の行き先を書き換え、公開し、取り下げ、保留し、
+  読めた。shoulder ごとに別のシステムを置くと、片方の鍵が漏れればもう片方の識別子を
+  乗っ取れた。どちらも固定に従うようにした。`visible_arks` は `queries.visible_arks` の
+  到達範囲を使い、もう一度書き下すのをやめた——固定が抜けたのは書き下した側だった。
+- **自分の shoulder を `r7` や `99999/r7` と書くと、範囲の外（ARKHE-1302）として断られた**
+  （[#17](https://github.com/RCOSDP/arkhe/issues/17)）。shoulder は `/r7` の形で入っており、
+  リクエストの値をそのまま比べていたので、その書き方でしか合わなかった。
+  `arkhe shoulder list` は `99999/r7` と見せる。3 つの形のどれでも受けるようにした。
+  NAAN を書くならその shoulder の NAAN でなければならず、書けばシステム管理者にとっては
+  複数の NAAN にある同じ綴りの shoulder の区別にもなる。
 - **組織が `purge` しても監査ログに何も残っていなかった。** 0.4.0 で `purge` を
   届く範囲の内側に開いたとき、残した縛りに監査を数えていたが、監査は NAAN 以上に
   届く主体の操作しか記録しない。組織の `purge` と、取り下げてから削除する 2 手

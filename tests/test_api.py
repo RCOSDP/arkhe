@@ -89,6 +89,48 @@ def test_m4_another_organisations_ark_cannot_be_read(db, world, principal_of, as
     assert r.json()["data"] == []
 
 
+def test_a_pinned_client_cannot_repoint_publish_or_read_another_shoulders_ark(
+    db, world, root, principal_of, as_principal
+):
+    """Two systems in one organisation, each pinned to its own shoulder. The pin held
+    for minting but not for touching existing ARKs, so one system's credential could
+    repoint, publish or read the other's."""
+    from arkhe.domain import admin_ops as ops
+    from arkhe.domain import minting
+
+    other_sh = ops.add_shoulder(db, root, naan="99999", shoulder="/d4", manager_id=world["a"].id)
+    db.commit()
+    theirs, _ = minting.mint(
+        db, shoulder=other_sh, created_by="other", url="https://other.example/1", reserve=True
+    )
+    db.commit()
+    c = as_principal(principal_of(
+        manager=world["a"], shoulder=world["sh_a"],
+        scopes={"ark:mint", "ark:update", "ark:read"},
+    ))
+    key = f"ark:/{theirs.ark}"
+
+    moved = c.patch("/api/update", json={"ark": key, "url": "https://evil.example/"})
+    assert moved.status_code == 404
+    assert c.post("/api/publish", json={"ark": key}).status_code == 403
+    assert c.post("/api/query", json={"data": [key]}).json()["data"] == []
+
+    db.expire_all()
+    row = db.get(type(theirs), theirs.ark)
+    assert row.url == "https://other.example/1"
+    assert row.published_at is None
+
+
+@pytest.mark.parametrize("form", ["a1", "/a1", "99999/a1"])
+def test_a_pinned_client_mints_when_it_names_its_own_shoulder(
+    world, principal_of, as_principal, form
+):
+    c = as_principal(principal_of(manager=world["a"], shoulder=world["sh_a"]))
+    r = c.post("/api/mint", json={"shoulder": form})
+    assert r.status_code == 201, r.json()
+    assert r.json()["ark"].startswith("ark:99999/a1")
+
+
 def test_a_tombstone_is_not_a_deletion(world, principal_of, as_principal):
     """The identifier and its metadata stay; only reachability goes."""
     c = as_principal(principal_of(manager=world["a"]))

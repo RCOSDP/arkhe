@@ -168,6 +168,107 @@ def test_m5_one_out_of_reach_row_fails_the_whole_request(db, world, principal_of
         authz.fetch_for_update(db, principal_of(manager=world["a"]), [mine.ark, theirs.ark])
 
 
+# ------------------------------------------- A principal pinned to one shoulder
+
+
+@pytest.fixture
+def two_systems(db, world, root, principal_of):
+    """One organisation running two systems, each pinned to a shoulder of its own.
+
+    This is the arrangement the pin exists for. With the reach checked only per
+    organisation, a leaked credential for one system could repoint the other's ARKs.
+    """
+    from arkhe.domain import admin_ops as ops
+
+    sh_a2 = ops.add_shoulder(db, root, naan="99999", shoulder="/d4", manager_id=world["a"].id)
+    db.commit()
+    first, _ = minting.mint(db, shoulder=world["sh_a"], created_by="first")
+    second, _ = minting.mint(db, shoulder=sh_a2, created_by="second")
+    db.commit()
+    return {
+        "sh_a2": sh_a2,
+        "first": first,
+        "second": second,
+        "p_first": principal_of(manager=world["a"], shoulder=world["sh_a"]),
+        "p_second": principal_of(manager=world["a"], shoulder=sh_a2),
+    }
+
+
+def test_a_pinned_principal_cannot_touch_another_shoulder_of_its_organisation(db, two_systems):
+    with pytest.raises(Forbidden):
+        authz.assert_may_touch(db, two_systems["p_first"], two_systems["second"])
+    with pytest.raises(Forbidden):
+        authz.assert_may_touch(db, two_systems["p_second"], two_systems["first"])
+
+
+def test_a_pinned_principal_touches_its_own_shoulder(db, two_systems):
+    authz.assert_may_touch(db, two_systems["p_first"], two_systems["first"])
+    authz.assert_may_touch(db, two_systems["p_second"], two_systems["second"])
+
+
+def test_an_unpinned_principal_still_touches_every_shoulder_of_its_organisation(
+    db, world, two_systems, principal_of
+):
+    org = principal_of(manager=world["a"])
+    authz.assert_may_touch(db, org, two_systems["first"])
+    authz.assert_may_touch(db, org, two_systems["second"])
+
+
+def test_a_pinned_principal_reads_only_its_own_shoulder(db, two_systems):
+    keys = [two_systems["first"].ark, two_systems["second"].ark]
+    got = authz.visible_arks(db, two_systems["p_first"], keys)
+    assert [a.ark for a in got] == [two_systems["first"].ark]
+
+
+def test_a_pinned_principal_cannot_fetch_another_shoulders_ark_for_update(db, two_systems):
+    with pytest.raises(NotFound):
+        authz.fetch_for_update(db, two_systems["p_first"], [two_systems["second"].ark])
+
+
+@pytest.mark.parametrize("form", ["a1", "/a1", "99999/a1"])
+def test_a_pinned_principal_can_name_its_own_shoulder_in_any_form(db, world, principal_of, form):
+    p = principal_of(manager=world["a"], shoulder=world["sh_a"])
+    assert authz.shoulder_for(db, p, form).id == world["sh_a"].id
+
+
+@pytest.mark.parametrize("form", ["a1", "/a1", "99999/a1"])
+def test_an_organisation_can_name_its_own_shoulder_in_any_form(db, world, principal_of, form):
+    p = principal_of(manager=world["a"])
+    assert authz.shoulder_for(db, p, form).id == world["sh_a"].id
+
+
+@pytest.mark.parametrize("form", ["b2", "99999/b2", "88888/a1"])
+def test_no_form_of_a_name_widens_a_pinned_principals_reach(db, world, principal_of, form):
+    """Another organisation's shoulder, or its own shoulder under a NAAN it does not
+    hold, is still out of reach however it is written."""
+    p = principal_of(manager=world["a"], shoulder=world["sh_a"])
+    with pytest.raises(Forbidden):
+        authz.shoulder_for(db, p, form)
+
+
+@pytest.mark.parametrize("form", ["b2", "99999/b2", "88888/a1"])
+def test_no_form_of_a_name_widens_an_organisations_reach(db, world, principal_of, form):
+    p = principal_of(manager=world["a"])
+    with pytest.raises(Forbidden):
+        authz.shoulder_for(db, p, form)
+
+
+def test_a_naan_wide_principal_cannot_reach_another_naan_by_naming_it(db, world, principal_of):
+    p = principal_of(authority=Authority.NAAN, naan="99999")
+    with pytest.raises(Forbidden):
+        authz.shoulder_for(db, p, "88888/c3")
+
+
+def test_naming_the_naan_settles_an_ambiguous_shoulder(db, world, root, principal_of):
+    from arkhe.domain import admin_ops as ops
+
+    other = ops.add_shoulder(db, root, naan="88888", shoulder="/a1")
+    db.commit()
+    p = principal_of(authority=Authority.SYSTEM, naan="")
+    assert authz.shoulder_for(db, p, "88888/a1").id == other.id
+    assert authz.shoulder_for(db, p, "99999/a1").id == world["sh_a"].id
+
+
 # ------------------------------------------------------------ Scopes and quotas
 
 

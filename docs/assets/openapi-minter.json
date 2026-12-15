@@ -1604,6 +1604,7 @@
           "shoulder": {
             "type": "string",
             "title": "Shoulder",
+            "description": "The shoulder to mint into, written `r7`, `/r7` or `99999/r7`. Omitted, the organisation's default (or the shoulder the client is pinned to) is used. A NAAN written here must be the shoulder's own.",
             "default": ""
           },
           "reserve": {

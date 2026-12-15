@@ -93,7 +93,14 @@ class MintIn(ArkFields):
         "principal."
     )
 
-    shoulder: str = ""
+    shoulder: str = Field(
+        default="",
+        description=(
+            "The shoulder to mint into, written `r7`, `/r7` or `99999/r7`. Omitted, "
+            "the organisation's default (or the shoulder the client is pinned to) is "
+            "used. A NAAN written here must be the shoulder's own."
+        ),
+    )
     #: Mint it as reserved: it does not resolve, and it can still be deleted.
     reserve: bool = Field(
         default=False,

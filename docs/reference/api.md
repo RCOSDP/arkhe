@@ -38,7 +38,10 @@ allow those to be reclaimed.
 
 **The shoulder in a request cannot widen anything.** Omit it and the organisation's
 default is used; name one and the only question asked is whether it is already inside
-your reach.
+your reach. It may be written `r7`, `/r7` or `99999/r7` — bare, as stored, or as
+`arkhe shoulder list` shows it; a NAAN written there must be the shoulder's own. A client
+pinned to one shoulder reaches **only that shoulder**, for minting and for every ARK it
+reads, updates, publishes or withdraws, even inside its own organisation.
 
 **A delegated shoulder answers 307, not a proxied mint.** If minting for that
 namespace happens elsewhere, you are told where to go. arkhe does not call the other
@@ -55,7 +58,8 @@ withdrawn name is never assigned again. See
 
 **Publication can be withdrawn, and taken up again.** `POST /api/unpublish` (`ark:unpublish`)
 leaves the row and stops the ARK resolving; `POST /api/publish` puts it back. Both act
-**within the caller's own reach** — an organisation inside its own shoulder, a NAAN
+**within the caller's own reach** — an organisation inside its own shoulders, a client
+pinned to a shoulder inside that one, a NAAN
 administrator inside its NAAN. Because the name has been out in the world, unpublishing
 needs a `reason` and `confirm` repeating the ARK, and so does deleting anything that has
 ever been published. **The weight follows the name's history, not the caller's rank.**
