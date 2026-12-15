@@ -583,6 +583,14 @@ def register_client(
     returns, such as an email address or an eppn.
     """
     _require_naan(p, naan)
+    target = Authority(authority)
+    if shoulder_id is not None and target is not Authority.MANAGER:
+        # A pin narrows an organisation's reach; above the organisation there is nothing
+        # for it to narrow, and the reach checks never look at it there. Accepting it
+        # would hand out a NAAN-wide key that the ledger lists as pinned.
+        raise Invalid(
+            {"shoulder_id": "only an authority=manager principal can be pinned to a shoulder"}
+        )
     if shoulder_id is not None:
         # A shoulder already determines the organisation. Requiring both separately
         # produces principals with only one filled in, which are refused at the door,
@@ -599,7 +607,6 @@ def register_client(
             raise Invalid(
                 {"shoulder_id": "the shoulder's organisation and the manager disagree"}
             )
-    target = Authority(authority)
     if target is Authority.SYSTEM:
         _require_system(p)
     elif target is Authority.NAAN and not p.is_naan_wide:

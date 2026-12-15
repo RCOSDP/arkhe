@@ -52,6 +52,16 @@ breaking in a system whose identifiers cannot be reissued.
   `arkhe shoulder list` shows `99999/r7`. All three are now accepted; a NAAN written in
   the request has to be the shoulder's own, and naming it also settles a shoulder spelt
   the same under several NAANs for the system administrator.
+- **A principal above the organisation could be registered as pinned to a shoulder,
+  and the pin did nothing** ([#19](https://github.com/RCOSDP/arkhe/issues/19)).
+  Registration accepted `shoulder_id` with `authority=naan` or `system`, but the reach
+  checks let such a principal through before they look at a pin, so it reached every
+  shoulder under the NAAN while the ledger listed it as pinned. A pin is defined only for
+  `authority=manager`, and registration now refuses it anywhere else. **Upgrading clears
+  `shoulder_id` on principals already registered that way** (migration `c1f8e63a2d47`):
+  their reach does not change, since the pin was never applied; only the label that
+  said otherwise goes. If one of them was meant to be confined to a shoulder, register
+  an `authority=manager` client pinned to it and revoke the old one.
 - **An organisation's `purge` left nothing in the audit log.** When 0.4.0 opened
   `purge` to anyone within reach, it counted the audit log among the bindings that
   remained, but the audit log records only principals that reach NAAN scope or wider.

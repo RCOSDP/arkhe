@@ -101,7 +101,7 @@ URL を直接叩けば通る」穴ができる。
 | --- | --- |
 | `authority` | どこまで届くか——上の 3 段 |
 | `scopes` | 何ができるか。**段とは独立** |
-| `shoulder_id` | 組織の主体を 1 shoulder に固定する |
+| `shoulder_id` | 組織の主体を 1 shoulder に固定する。`authority=naan` と `system` には付けられない |
 
 **発行だけのクライアント**——識別子をもらうだけのリポジトリ——は
 `authority=manager`、`shoulder_id` で固定、`scopes` は `ark:mint` 1 つ、という組である。

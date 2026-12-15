@@ -106,7 +106,7 @@ three, and the most common client in practice is not a tier at all:
 | --- | --- |
 | `authority` | how far it reaches — the three tiers |
 | `scopes` | what it may do; **independent of the tier** |
-| `shoulder_id` | pins an organisation's client to a single shoulder |
+| `shoulder_id` | pins an organisation's client to a single shoulder; refused with `authority=naan` or `system` |
 
 **A mint-only client** — a repository that just asks for identifiers — is
 `authority=manager`, pinned with `shoulder_id`, holding `ark:mint` alone. That key opens

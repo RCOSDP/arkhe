@@ -495,6 +495,27 @@ def test_a_shoulder_that_disagrees_with_the_organisation_is_refused(db, world, r
         )
 
 
+@pytest.mark.parametrize("authority", ["naan", "system"])
+def test_only_an_organisation_principal_can_be_pinned(db, world, root, authority):
+    """Issue #19: the reach checks give way to a NAAN-wide principal before they look at
+    a pin, so a pin there would be listed but never applied. It is refused rather than
+    accepted and ignored."""
+    from datetime import UTC, datetime, timedelta
+
+    from arkhe.db.models import Client
+    from arkhe.domain.authz import Invalid
+
+    sh = world["a"].default_shoulder
+    with pytest.raises(Invalid) as e:
+        ops.register_client(
+            db, root, client_id="wide-pin", naan=sh.naan, shoulder_id=sh.id,
+            authority=authority, scopes="ark:mint",
+            expires_at=datetime.now(UTC) + timedelta(days=1),
+        )
+    assert "shoulder_id" in e.value.detail
+    assert db.query(Client).filter_by(client_id="wide-pin").first() is None
+
+
 def test_the_commitment_level_can_be_restated(db, world, root):
     """So that nobody is left on the default.
 
