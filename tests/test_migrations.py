@@ -88,11 +88,13 @@ def test_the_migrated_schema_matches_the_models(tmp_path):
 
 
 def test_a_pin_above_the_organisation_is_cleared_and_others_are_kept(tmp_path):
-    """Issue #19: authority=naan and system never honoured shoulder_id, and the
-    manager_id filled in with it put them in an organisation's hands.
+    """Issue #19: authority=naan and system never honoured shoulder_id.
 
-    Clearing both leaves their reach where it already was. A manager's pin and
-    organisation are the ones that work, and they must survive the migration untouched.
+    Clearing it leaves their reach where it already was. manager_id stays: on a wider
+    principal it only tightens (the organisation's allowed mechanisms, quota and
+    departure), and clearing it would let an API key the organisation had ruled out
+    authenticate again. A manager's pin is the one that works, and it must survive the
+    migration untouched.
     """
     import sqlalchemy as sa
 
@@ -118,4 +120,4 @@ def test_a_pin_above_the_organisation_is_cleared_and_others_are_kept(tmp_path):
     with engine.connect() as c:
         rows = c.execute(sa.text("SELECT client_id, manager_id, shoulder_id FROM client"))
         pins = {cid: (m, sh) for cid, m, sh in rows}
-    assert pins == {"bg": (None, None), "root": (None, None), "repo": (3, 7)}
+    assert pins == {"bg": (3, None), "root": (3, None), "repo": (3, 7)}

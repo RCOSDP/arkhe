@@ -46,6 +46,7 @@ JA: dict[str, str] = {
     "cl.add": "利用者を登録",
     "cl.disabled": "無効",
     "cl.all_naans": "全 NAAN",
+    "cl.rules_from": "（{name} の規則が掛かる）",
     "cl.empty": "利用者がまだ登録されていません。",
     # Registering a principal and issuing a credential
     "cu.new.title": "利用者を登録",
@@ -220,6 +221,7 @@ EN: dict[str, str] = {
     "cl.add": "Register a user",
     "cl.disabled": "disabled",
     "cl.all_naans": "all NAANs",
+    "cl.rules_from": "({name}'s rules apply)",
     "cl.empty": "No user registered yet.",
     "cu.new.title": "Register a user",
     "cu.edit.title": "User",

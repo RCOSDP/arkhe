@@ -32,6 +32,7 @@ from arkhe.api.admin._common import (
 )
 from arkhe.auth.principal import Principal
 from arkhe.db.models import (
+    Authority,
     Client,
     Manager,
     UnknownSubject,
@@ -93,7 +94,14 @@ def clients(
         c.live_credentials = sum(1 for x in c.credentials if x.active)
         c.dead_credentials = sum(1 for x in c.credentials if not x.active)
         c.entry = _entry_route(c, cfg)
-        if c.shoulder is not None:
+        c.rules_from = ""
+        if c.authority != Authority.MANAGER:
+            # Labelled by what it reaches. An organisation left on the row from before
+            # registration refused it (Issue #19) narrows nothing, but its rules still
+            # bind when authenticating, so it is named as that and not as the reach.
+            c.scope_label = c.naan or "every NAAN"
+            c.rules_from = c.manager.name if c.manager is not None else ""
+        elif c.shoulder is not None:
             c.scope_label = f"{c.naan}{c.shoulder.shoulder}"
         elif c.manager is not None:
             c.scope_label = f"{c.naan} · {c.manager.name}"

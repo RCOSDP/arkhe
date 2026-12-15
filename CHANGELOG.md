@@ -69,11 +69,14 @@ breaking in a system whose identifiers cannot be reissued.
   now also require the administrator's tier to be at least the principal's
   (`admin_ops.client_in_reach`), which keeps a NAAN administrator off the system
   administrator's principals too. Registration refuses `manager_id` on anything but
-  `authority=manager`. **Upgrading clears `shoulder_id` and `manager_id` on
-  `authority=naan` and `system` principals** (migration `c1f8e63a2d47`): their reach does
-  not change, since neither value ever narrowed it. If one of them was meant to be
-  confined to a shoulder or an organisation, register an `authority=manager` client for
-  that and revoke the old one.
+  `authority=manager`. **Upgrading clears `shoulder_id` on `authority=naan` and `system`
+  principals** (migration `c1f8e63a2d47`): their reach does not change, since the pin was
+  never applied. Their `manager_id` is kept: on these principals it only tightens (the
+  organisation's allowed mechanisms, its quota, and stopping on departure), and clearing
+  it would let an API key the organisation had ruled out authenticate again. The client
+  list labels them by the NAAN they reach and notes that the organisation's rules apply.
+  If one of them was meant to be confined to a shoulder or an organisation, register an
+  `authority=manager` client for that and revoke the old one.
 - **An organisation's `purge` left nothing in the audit log.** When 0.4.0 opened
   `purge` to anyone within reach, it counted the audit log among the bindings that
   remained, but the audit log records only principals that reach NAAN scope or wider.
