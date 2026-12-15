@@ -43,6 +43,9 @@ breaking in a system whose identifiers cannot be reissued.
   shoulder, a leaked credential for one system could take over the other's identifiers.
   Both now follow the pin; `visible_arks` reuses the reach of `queries.visible_arks`
   instead of writing it out a second time, which is how the pin had been left out.
+  Everywhere the pin is checked, it now narrows the organisation's reach instead of
+  replacing it, so a request authenticated before a succession cannot touch the ARKs
+  whose shoulder has just moved to the successor.
 - **Naming one's own shoulder as `r7` or `99999/r7` was refused as out of reach
   (ARKHE-1302)** ([#17](https://github.com/RCOSDP/arkhe/issues/17)). Shoulders are stored
   as `/r7` and the request was compared as sent, so only that spelling matched, while

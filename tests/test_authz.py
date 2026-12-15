@@ -225,6 +225,29 @@ def test_a_pinned_principal_cannot_fetch_another_shoulders_ark_for_update(db, tw
         authz.fetch_for_update(db, two_systems["p_first"], [two_systems["second"].ark])
 
 
+def test_a_pin_does_not_outlive_its_shoulder_moving_to_another_organisation(
+    db, world, root, principal_of
+):
+    """A request authenticated before a succession keeps its Principal. The pin narrows
+    the organisation's reach; it must not stand in for it, or that request could still
+    touch the ARKs whose shoulder has just moved to the successor."""
+    from arkhe.domain import admin_ops as ops
+
+    ark, _ = minting.mint(db, shoulder=world["sh_a"], created_by="a")
+    db.commit()
+    stale = principal_of(manager=world["a"], shoulder=world["sh_a"])
+    ops.succeed(db, root, predecessor_id=world["a"].id, successor_id=world["b"].id)
+    db.commit()
+
+    with pytest.raises(Forbidden):
+        authz.assert_may_touch(db, stale, ark)
+    with pytest.raises(Forbidden):
+        authz.assert_reaches_shoulder(db, stale, world["sh_a"])
+    assert authz.visible_arks(db, stale, [ark.ark]) == []
+    with pytest.raises(NotFound):
+        authz.fetch_for_update(db, stale, [ark.ark])
+
+
 @pytest.mark.parametrize("form", ["a1", "/a1", "99999/a1"])
 def test_a_pinned_principal_can_name_its_own_shoulder_in_any_form(db, world, principal_of, form):
     p = principal_of(manager=world["a"], shoulder=world["sh_a"])

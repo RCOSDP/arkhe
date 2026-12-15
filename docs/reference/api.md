@@ -37,7 +37,8 @@ receipt, resending would leave behind identifiers nobody points at — and ARK d
 allow those to be reclaimed.
 
 **The shoulder in a request cannot widen anything.** Omit it and the organisation's
-default is used; name one and the only question asked is whether it is already inside
+default is used — or, for a client pinned to a shoulder, that shoulder, whatever the
+organisation's default is; name one and the only question asked is whether it is already inside
 your reach. It may be written `r7`, `/r7` or `99999/r7` — bare, as stored, or as
 `arkhe shoulder list` shows it; a NAAN written there must be the shoulder's own. A client
 pinned to one shoulder reaches **only that shoulder**, for minting and for every ARK it

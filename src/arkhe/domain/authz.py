@@ -160,6 +160,11 @@ def shoulder_for(session: Session, principal: Principal, requested: str | None) 
         fixed = session.get(Shoulder, principal.shoulder_id)
         if fixed is None:
             raise Forbidden(errors.NO_ORGANISATION, shoulder_id=principal.shoulder_id)
+        if fixed.manager_id != manager.id:
+            # The pin narrows the organisation's reach; it never stands in for it. A
+            # shoulder that has moved to another organisation (succession) is out of
+            # reach even for a principal pinned to it.
+            raise Forbidden(errors.OUT_OF_REACH, target=fixed.shoulder)
         if requested and (name != fixed.shoulder or naan not in ("", fixed.naan)):
             raise Forbidden(errors.OUT_OF_REACH, target=requested)
         return fixed
@@ -204,12 +209,12 @@ def assert_reaches_shoulder(session: Session, principal: Principal, shoulder: Sh
         raise Forbidden(errors.OUT_OF_REACH, target=shoulder.naan)
     if principal.is_naan_wide:
         return
-    if principal.shoulder_id is not None:
-        if principal.shoulder_id != shoulder.id:
-            raise Forbidden(errors.OUT_OF_REACH, target=shoulder.shoulder)
-        return
     if principal.manager_id is None or shoulder.manager_id != principal.manager_id:
         # Refused without revealing whether it exists, as in shoulder_for.
+        raise Forbidden(errors.OUT_OF_REACH, target=shoulder.shoulder)
+    # The pin narrows the organisation's reach and never replaces it, so the
+    # organisation is checked first even for a pinned principal.
+    if principal.shoulder_id is not None and principal.shoulder_id != shoulder.id:
         raise Forbidden(errors.OUT_OF_REACH, target=shoulder.shoulder)
 
 
@@ -247,20 +252,21 @@ def assert_may_touch(session: Session, principal: Principal, ark: Ark) -> None:
     over a persistent identifier.
 
     The reach is the same four tiers as assert_reaches_shoulder. A principal pinned to
-    a shoulder touches only that shoulder's ARKs: checking the organisation alone let a
-    leaked credential for one system repoint another system's ARKs in the same
-    organisation.
+    a shoulder touches only that shoulder's ARKs, within its organisation: checking the
+    organisation alone let a leaked credential for one system repoint another system's
+    ARKs in the same organisation.
     """
     if not principal.reaches_naan(ark.naan):
         raise Forbidden(errors.OUT_OF_REACH, target=ark.ark, reason="another NAAN")
     if principal.is_naan_wide:
         return
-    if principal.shoulder_id is not None:
-        if ark.shoulder_id != principal.shoulder_id:
-            raise Forbidden(errors.OUT_OF_REACH, target=ark.ark)
-        return
     shoulder = ark.shoulder or session.get(Shoulder, ark.shoulder_id)
     if principal.manager_id is None or shoulder.manager_id != principal.manager_id:
+        raise Forbidden(errors.OUT_OF_REACH, target=ark.ark)
+    # Checked after the organisation, not instead of it. A request authenticated before
+    # a succession keeps its Principal; with the shoulder alone compared, it could still
+    # touch ARKs whose shoulder had just moved to the successor.
+    if principal.shoulder_id is not None and ark.shoulder_id != principal.shoulder_id:
         raise Forbidden(errors.OUT_OF_REACH, target=ark.ark)
 
 
