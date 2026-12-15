@@ -80,6 +80,8 @@ def clients(
         stmt = stmt.where(Client.naan == principal.naan)
     if not principal.is_naan_wide:
         stmt = stmt.where(Client.manager_id == principal.manager_id)
+    # Nobody is listed whom the screen would then refuse to manage (ops.client_in_reach).
+    stmt = stmt.where(Client.authority.in_(ops.manageable_tiers(principal)))
     term = q.strip()
     if term:
         stmt = stmt.where(Client.client_id.ilike(f"%{term}%") | Client.label.ilike(f"%{term}%"))
@@ -125,9 +127,7 @@ def _reachable_client(
     c = session.get(Client, client_id)
     if c is None:
         raise _refuse(request, "e.out_of_reach_client")
-    if not principal.reaches_naan(c.naan):
-        raise _refuse(request, "e.out_of_reach_client")
-    if not principal.is_naan_wide and c.manager_id != principal.manager_id:
+    if not ops.client_in_reach(principal, c):
         raise _refuse(request, "e.out_of_reach_client")
     return c
 

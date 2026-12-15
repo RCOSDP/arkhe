@@ -88,10 +88,11 @@ def test_the_migrated_schema_matches_the_models(tmp_path):
 
 
 def test_a_pin_above_the_organisation_is_cleared_and_others_are_kept(tmp_path):
-    """Issue #19: authority=naan and system never honoured shoulder_id.
+    """Issue #19: authority=naan and system never honoured shoulder_id, and the
+    manager_id filled in with it put them in an organisation's hands.
 
-    Clearing it leaves their reach where it already was. A manager's pin is the one that
-    works, and it must survive the migration untouched.
+    Clearing both leaves their reach where it already was. A manager's pin and
+    organisation are the ones that work, and they must survive the migration untouched.
     """
     import sqlalchemy as sa
 
@@ -100,13 +101,13 @@ def test_a_pin_above_the_organisation_is_cleared_and_others_are_kept(tmp_path):
     engine = sa.create_engine(url)
     with engine.begin() as c:
         # SQLite does not enforce the foreign keys here, so the rows can name
-        # shoulder 7 without the NAAN, organisation and shoulder behind it.
+        # organisation 3 and shoulder 7 without the rows behind them.
         for cid, authority in (("bg", "naan"), ("root", "system"), ("repo", "manager")):
             c.execute(
                 sa.text(
-                    "INSERT INTO client (client_id, naan, subject_type, authority,"
-                    " shoulder_id, allowed_scopes, active, label, created_at)"
-                    " VALUES (:cid, '99999', 'machine', :a, 7, 'ark:mint', 1, '',"
+                    "INSERT INTO client (client_id, naan, manager_id, subject_type,"
+                    " authority, shoulder_id, allowed_scopes, active, label, created_at)"
+                    " VALUES (:cid, '99999', 3, 'machine', :a, 7, 'ark:mint', 1, '',"
                     " '2026-12-15 00:00:00')"
                 ),
                 {"cid": cid, "a": authority},
@@ -115,5 +116,6 @@ def test_a_pin_above_the_organisation_is_cleared_and_others_are_kept(tmp_path):
     up = _alembic("upgrade", "head", url=url)
     assert up.returncode == 0, up.stderr[-3000:]
     with engine.connect() as c:
-        pins = dict(c.execute(sa.text("SELECT client_id, shoulder_id FROM client")).all())
-    assert pins == {"bg": None, "root": None, "repo": 7}
+        rows = c.execute(sa.text("SELECT client_id, manager_id, shoulder_id FROM client"))
+        pins = {cid: (m, sh) for cid, m, sh in rows}
+    assert pins == {"bg": (None, None), "root": (None, None), "repo": (3, 7)}

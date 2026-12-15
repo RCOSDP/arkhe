@@ -516,6 +516,28 @@ def test_only_an_organisation_principal_can_be_pinned(db, world, root, authority
     assert db.query(Client).filter_by(client_id="wide-pin").first() is None
 
 
+@pytest.mark.parametrize("authority", ["naan", "system"])
+def test_only_an_organisation_principal_belongs_to_an_organisation(
+    db, world, root, authority
+):
+    """The same as the pin, one level up: an organisation's manager_id puts a wider
+    principal in that organisation's administrator's hands, who could then issue it a
+    key."""
+    from datetime import UTC, datetime, timedelta
+
+    from arkhe.db.models import Client
+    from arkhe.domain.authz import Invalid
+
+    with pytest.raises(Invalid) as e:
+        ops.register_client(
+            db, root, client_id="wide-org", naan="99999", manager_id=world["a"].id,
+            authority=authority, scopes="ark:mint",
+            expires_at=datetime.now(UTC) + timedelta(days=1),
+        )
+    assert "manager_id" in e.value.detail
+    assert db.query(Client).filter_by(client_id="wide-org").first() is None
+
+
 def test_the_commitment_level_can_be_restated(db, world, root):
     """So that nobody is left on the default.
 
