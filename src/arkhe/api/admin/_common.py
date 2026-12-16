@@ -26,7 +26,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import select
+from sqlalchemy import false, select
 from sqlalchemy.orm import Session, selectinload
 
 from arkhe.api import i18n
@@ -179,6 +179,9 @@ def _visible_shoulders(session: Session, p: Principal) -> list[Shoulder]:
     if not p.is_system:
         stmt = stmt.where(Shoulder.naan == p.naan)
     if not p.is_naan_wide:
+        if p.manager_id is None:
+            # No organisation, no shoulders: see queries.visible_arks.
+            return list(session.scalars(stmt.where(false())))
         if p.shoulder_id is not None:
             stmt = stmt.where(Shoulder.id == p.shoulder_id)
         else:

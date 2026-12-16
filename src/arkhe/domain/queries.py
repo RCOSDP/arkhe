@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import Select, select
+from sqlalchemy import Select, false, select
 
 from arkhe.arkspec.naming import (
     ArkParseError,
@@ -52,6 +52,13 @@ def visible_arks(p: Principal) -> Select:
     if not p.is_system:
         stmt = stmt.where(Ark.naan == p.naan)
     if not p.is_naan_wide:
+        if p.manager_id is None:
+            # An organisation-tier principal with no organisation reaches nothing.
+            # Compared as written below, a None manager_id becomes IS NULL, and the
+            # shoulders that belong to no organisation would count as its own: their
+            # ARKs, reservations included, could be read, and touching one answered 403
+            # where a missing ARK answers 404 (PR #23 review).
+            return stmt.where(false())
         stmt = stmt.where(
             Ark.shoulder_id.in_(
                 select(Shoulder.id).where(Shoulder.manager_id == p.manager_id)

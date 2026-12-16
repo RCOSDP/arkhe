@@ -154,7 +154,7 @@ def test_a_qualifier_inherits_publication_from_its_base(db, reserved):
 def test_another_organisations_ark_cannot_be_withdrawn(db, world, reserved, principal_of):
     """Withdrawing is a way of touching a row, so it stops at the same reach."""
     other = principal_of(manager=world["b"])
-    with pytest.raises(Forbidden):
+    with pytest.raises(NotFound):
         ops.withdraw_ark(db, other, ark=reserved.ark)
 
 
@@ -260,7 +260,7 @@ def test_an_organisation_admin_can_purge_within_its_shoulder(db, world, publishe
 def test_another_organisations_ark_cannot_be_purged(db, world, published, principal_of):
     """Reach still binds. Loosening it here would simply be a takeover."""
     other = principal_of(manager=world["b"], scopes={"ark:purge"})
-    with pytest.raises(Forbidden):
+    with pytest.raises(NotFound):
         ops.purge_ark(db, other, ark=published.ark, reason="we want it gone",
                       confirm=published.ark)
     assert db.get(Ark, published.ark) is not None
@@ -636,7 +636,7 @@ def test_another_organisations_ark_cannot_be_withdrawn_in_a_batch(
     """Reach binds a batch exactly as it binds one row."""
     other = principal_of(manager=world["b"], scopes={"ark:delete"})
     r = as_principal(other).post("/api/delete/bulk", json={"data": [f"ark:{reserved.ark}"]})
-    assert r.status_code in (403, 404)
+    assert r.status_code == 404
     assert db.get(Ark, reserved.ark) is not None
 
 
@@ -645,7 +645,7 @@ def test_another_organisations_ark_cannot_be_withdrawn_through_the_api(
 ):
     other = principal_of(manager=world["b"], scopes={"ark:delete"})
     r = as_principal(other).post("/api/delete", json={"ark": reserved.ark})
-    assert r.status_code in (403, 404)
+    assert r.status_code == 404
     assert db.get(Ark, reserved.ark) is not None
 
 
@@ -893,7 +893,7 @@ def test_a_naan_administrator_can_withdraw_within_that_naan(db, published, princ
 def test_another_organisations_publication_cannot_be_withdrawn(db, world, published, principal_of):
     """Reach still binds. Loosening it here would simply be a takeover."""
     other = principal_of(manager=world["b"], scopes={"ark:unpublish"})
-    with pytest.raises(Forbidden):
+    with pytest.raises(NotFound):
         ops.unpublish_ark(db, other, ark=published.ark, reason="we want it stopped",
                           confirm=published.ark)
     assert db.get(Ark, published.ark).published_at is not None
@@ -941,3 +941,155 @@ def test_withdrawing_and_republishing_work_from_the_screen(
     assert r.status_code == 303
     db.expire_all()
     assert db.get(Ark, published.ark).published_at is not None
+
+
+# ================================================ Out of reach looks like missing
+#
+# Issue #20. These operations fetched the row first and checked the reach afterwards,
+# answering 403 for an ARK out of reach and 404 for one that does not exist. Anyone
+# could then tell by trying whether another organisation held a name, reservations
+# that were never published included, which resolution treats as not there at all.
+
+
+_EVERY_SCOPE = {"ark:mint", "ark:unpublish", "ark:delete", "ark:purge"}
+_NOWHERE = "99999/a1nosuchark"
+
+
+def _call(client, path: str, ark: str):
+    body = {"ark": f"ark:{ark}"}
+    if path != "/api/publish":
+        body |= {"reason": "we want it gone", "confirm": f"ark:{ark}"}
+    return client.post(path, json=body)
+
+
+def _masked(r, ark: str) -> tuple[int, str]:
+    """The only difference allowed is the value the caller sent."""
+    return r.status_code, r.text.replace(ark, "…")
+
+
+@pytest.mark.parametrize("path", ["/api/publish", "/api/unpublish", "/api/delete", "/api/purge"])
+@pytest.mark.parametrize("which", ["reserved", "published"])
+def test_r1_another_organisations_ark_and_a_missing_one_look_the_same(
+    as_principal, principal_of, db, world, reserved, published, path, which
+):
+    target = {"reserved": reserved, "published": published}[which].ark
+    was_public = db.get(Ark, target).published_at is not None
+    other = as_principal(principal_of(manager=world["b"], scopes=_EVERY_SCOPE))
+
+    theirs = _call(other, path, target)
+    nowhere = _call(other, path, _NOWHERE)
+    assert theirs.status_code == 404, theirs.text
+    assert _masked(theirs, target) == _masked(nowhere, _NOWHERE)
+    db.expire_all()
+    row = db.get(Ark, target)
+    assert row is not None and (row.published_at is not None) == was_public
+
+
+@pytest.mark.parametrize("path", ["/api/publish", "/api/unpublish", "/api/delete", "/api/purge"])
+def test_r1_another_shoulders_ark_and_a_missing_one_look_the_same_to_a_pinned_client(
+    as_principal, principal_of, db, world, root, path
+):
+    """The same inside one organisation, for a client pinned to one of its shoulders."""
+    second = ops.add_shoulder(db, root, naan="99999", shoulder="/d4", manager_id=world["a"].id)
+    db.commit()
+    ark, _ = mint(db, shoulder=second, created_by="second system")
+    db.commit()
+    pinned = as_principal(
+        principal_of(manager=world["a"], shoulder=world["sh_a"], scopes=_EVERY_SCOPE)
+    )
+
+    theirs = _call(pinned, path, ark.ark)
+    nowhere = _call(pinned, path, _NOWHERE)
+    assert theirs.status_code == 404, theirs.text
+    assert _masked(theirs, ark.ark) == _masked(nowhere, _NOWHERE)
+    db.expire_all()
+    assert db.get(Ark, ark.ark) is not None
+
+
+def test_r1_within_reach_the_same_operations_still_work(
+    as_principal, principal_of, db, world, reserved
+):
+    """The negative cases above must not take the ordinary one with them."""
+    key = reserved.ark
+    own = as_principal(principal_of(manager=world["a"], scopes=_EVERY_SCOPE))
+    assert _call(own, "/api/publish", key).status_code == 200
+    assert _call(own, "/api/unpublish", key).status_code == 200
+    assert _call(own, "/api/delete", key).status_code == 200
+    db.expire_all()
+    assert db.scalar(select(Ark).where(Ark.ark == key)) is None
+
+
+# ================================== An organisation-tier principal with no organisation
+#
+# From the review of PR #23. The reach compared Shoulder.manager_id with the principal's,
+# and with no organisation on the principal that comparison became IS NULL: every
+# shoulder belonging to no organisation counted as its own.
+
+
+@pytest.fixture
+def unassigned(db, root):
+    """A reservation on a shoulder that belongs to no organisation, in the same NAAN."""
+    sh = ops.add_shoulder(db, root, naan="99999", shoulder="/u7")
+    db.commit()
+    ark, _ = mint(db, shoulder=sh, created_by="test", reserve=True)
+    db.commit()
+    return ark
+
+
+_NO_ORG_SCOPES = _EVERY_SCOPE | {"ark:read", "ark:update"}
+
+
+def test_r1_a_principal_with_no_organisation_cannot_read_an_unassigned_shoulders_ark(
+    as_principal, principal_of, db, world, unassigned
+):
+    """It could: /api/query answered 200 with the reservation's record."""
+    from arkhe.domain import queries
+
+    p = principal_of(manager=None, scopes=_NO_ORG_SCOPES)
+    assert db.scalars(queries.visible_arks(p)).all() == []
+
+    cli = as_principal(p)
+    theirs = cli.post("/api/query", json={"data": [f"ark:{unassigned.ark}"]})
+    nowhere = cli.post("/api/query", json={"data": [f"ark:{_NOWHERE}"]})
+    assert unassigned.ark not in theirs.text
+    assert _masked(theirs, unassigned.ark) == _masked(nowhere, _NOWHERE)
+
+
+@pytest.mark.parametrize("path", ["/api/publish", "/api/unpublish", "/api/delete", "/api/purge"])
+def test_r1_a_principal_with_no_organisation_sees_an_unassigned_ark_as_missing(
+    as_principal, principal_of, db, world, unassigned, path
+):
+    """The write was already refused by assert_may_touch, but with 403, where a missing
+    ARK answers 404."""
+    cli = as_principal(principal_of(manager=None, scopes=_NO_ORG_SCOPES))
+    theirs = _call(cli, path, unassigned.ark)
+    nowhere = _call(cli, path, _NOWHERE)
+    assert theirs.status_code == 404, theirs.text
+    assert _masked(theirs, unassigned.ark) == _masked(nowhere, _NOWHERE)
+
+    upd = cli.put("/api/update", json={"ark": f"ark:{unassigned.ark}", "url": "https://x/1"})
+    upd_nowhere = cli.put("/api/update", json={"ark": f"ark:{_NOWHERE}", "url": "https://x/1"})
+    assert _masked(upd, unassigned.ark) == _masked(upd_nowhere, _NOWHERE)
+    db.expire_all()
+    row = db.get(Ark, unassigned.ark)
+    assert row is not None and row.published_at is None and row.url == ""
+
+
+def test_r1_a_principal_with_no_organisation_counts_nothing(db, world, unassigned, principal_of):
+    """A total leaks existence too."""
+    from arkhe.domain import stats
+
+    st = stats.ledger_stats(db, principal_of(manager=None, scopes={"ark:read"}))
+    assert st.arks == 0 and st.by_shoulder == []
+    # A NAAN administrator still sees the unassigned shoulder's reservation.
+    naan_admin = principal_of(authority=Authority.NAAN, scopes={"ark:read"})
+    assert stats.ledger_stats(db, naan_admin).reserved == 1
+
+
+def test_r1_a_principal_with_no_organisation_is_offered_no_shoulder(db, world, unassigned,
+                                                                    principal_of):
+    """The admin screen's shoulder choices go the same way."""
+    from arkhe.api.admin._common import _visible_shoulders
+
+    assert _visible_shoulders(db, principal_of(manager=None)) == []
+    assert [s.shoulder for s in _visible_shoulders(db, principal_of(manager=world["a"]))] == ["/a1"]

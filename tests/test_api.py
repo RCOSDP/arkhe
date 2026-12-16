@@ -112,7 +112,7 @@ def test_a_pinned_client_cannot_repoint_publish_or_read_another_shoulders_ark(
 
     moved = c.patch("/api/update", json={"ark": key, "url": "https://evil.example/"})
     assert moved.status_code == 404
-    assert c.post("/api/publish", json={"ark": key}).status_code == 403
+    assert c.post("/api/publish", json={"ark": key}).status_code == 404
     assert c.post("/api/query", json={"data": [key]}).json()["data"] == []
 
     db.expire_all()
@@ -602,7 +602,7 @@ def test_errors_come_back_with_a_code_and_english_wording(world, principal_of, a
 
     # Another organisation's ARK is out of reach, and the code says it is about reach.
     denied = c.put("/api/update", json={"ark": theirs, "url": "https://x/1"})
-    assert denied.status_code in (403, 404)
+    assert denied.status_code == 404
     assert denied.json()["code"].startswith("ARKHE-1")
 
     # An ARK that cannot be parsed is 400.

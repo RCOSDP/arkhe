@@ -36,7 +36,7 @@ import hashlib
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import false, func, select
 from sqlalchemy.orm import Session
 
 from arkhe.auth.principal import Principal
@@ -187,6 +187,9 @@ def _visible_shoulders(p: Principal):
     if not p.is_system:
         stmt = stmt.where(Shoulder.naan == p.naan)
     if not p.is_naan_wide:
+        if p.manager_id is None:
+            # No organisation, no shoulders: see queries.visible_arks.
+            return stmt.where(false())
         # The pin narrows the organisation's shoulders; it does not replace them.
         stmt = stmt.where(Shoulder.manager_id == p.manager_id)
         if p.shoulder_id is not None:

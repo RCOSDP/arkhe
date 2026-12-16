@@ -1010,12 +1010,8 @@ def _hold_row(session: Session, p: Principal, kind: str, key):
     identifiers with it.
     """
     if kind == "ark":
-        row = session.get(Ark, key)
-        if row is None:
-            raise NotFound({"ark": key})
-        from arkhe.domain import authz  # imported here to avoid a cycle
-
-        authz.assert_may_touch(session, p, row)
+        # Out of reach and missing answer alike, as for publishing (_ark_in_reach).
+        row = _ark_in_reach(session, p, key)
         return row, row.ark
     if kind == "shoulder":
         row = session.get(Shoulder, key)
@@ -1392,17 +1388,22 @@ def _remove_ark(
 
 
 def _ark_in_reach(session: Session, p: Principal, ark: str) -> Ark:
-    """Fetch the row and check that this principal may touch it.
+    """Fetch the row within this principal's reach, the way update and tombstone do.
 
-    The decision is authz.assert_may_touch, the same one update and tombstone use.
     Publishing and withdrawing are both ways of touching an existing ARK, and there is no
-    reason for their reach to differ.
+    reason for their reach to differ, nor for their refusal. The row is looked up through
+    authz.fetch_for_update, so an ARK out of reach and one that does not exist get the
+    same 404. Fetching first and checking afterwards answered 403 for the one and 404 for
+    the other, and anyone could tell by trying whether another organisation held a name,
+    reservations never published included (Issue #20).
+
+    assert_may_touch stays after it, as on the API's own paths. It no longer refuses
+    anything the lookup let through, but the two are kept together wherever an ARK is
+    touched.
     """
-    row = session.get(Ark, ark)
-    if row is None:
-        raise NotFound(errors.ARK_NOT_FOUND, missing=[ark], count=1)
     from arkhe.domain import authz
 
+    row = authz.fetch_for_update(session, p, [ark])[ark]
     authz.assert_may_touch(session, p, row)
     return row
 
