@@ -86,6 +86,13 @@ breaking in a system whose identifiers cannot be reissued.
   updates already did, and both get the same 404. **A client that tells these two cases
   apart by status now sees 404 for both.** The screen's hold on an ARK went the same way;
   the API's hold already looked rows up within reach.
+- **An organisation-tier principal with no organisation could read the ARKs of shoulders
+  that belong to no organisation** ([#23](https://github.com/RCOSDP/arkhe/pull/23)). The
+  reach compared each shoulder's organisation with the principal's, and with none on the
+  principal that comparison matched every shoulder with none either, reservations
+  included: `/api/query` returned them, statistics counted them, and touching one
+  answered 403 where a missing ARK answers 404. Such a principal now reaches nothing, in
+  `queries.visible_arks`, the statistics and the admin screen's shoulder choices.
 - **An organisation's `purge` left nothing in the audit log.** When 0.4.0 opened
   `purge` to anyone within reach, it counted the audit log among the bindings that
   remained, but the audit log records only principals that reach NAAN scope or wider.

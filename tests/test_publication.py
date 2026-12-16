@@ -1017,3 +1017,79 @@ def test_r1_within_reach_the_same_operations_still_work(
     assert _call(own, "/api/delete", key).status_code == 200
     db.expire_all()
     assert db.scalar(select(Ark).where(Ark.ark == key)) is None
+
+
+# ================================== An organisation-tier principal with no organisation
+#
+# From the review of PR #23. The reach compared Shoulder.manager_id with the principal's,
+# and with no organisation on the principal that comparison became IS NULL: every
+# shoulder belonging to no organisation counted as its own.
+
+
+@pytest.fixture
+def unassigned(db, root):
+    """A reservation on a shoulder that belongs to no organisation, in the same NAAN."""
+    sh = ops.add_shoulder(db, root, naan="99999", shoulder="/u7")
+    db.commit()
+    ark, _ = mint(db, shoulder=sh, created_by="test", reserve=True)
+    db.commit()
+    return ark
+
+
+_NO_ORG_SCOPES = _EVERY_SCOPE | {"ark:read", "ark:update"}
+
+
+def test_r1_a_principal_with_no_organisation_cannot_read_an_unassigned_shoulders_ark(
+    as_principal, principal_of, db, world, unassigned
+):
+    """It could: /api/query answered 200 with the reservation's record."""
+    from arkhe.domain import queries
+
+    p = principal_of(manager=None, scopes=_NO_ORG_SCOPES)
+    assert db.scalars(queries.visible_arks(p)).all() == []
+
+    cli = as_principal(p)
+    theirs = cli.post("/api/query", json={"data": [f"ark:{unassigned.ark}"]})
+    nowhere = cli.post("/api/query", json={"data": [f"ark:{_NOWHERE}"]})
+    assert unassigned.ark not in theirs.text
+    assert _masked(theirs, unassigned.ark) == _masked(nowhere, _NOWHERE)
+
+
+@pytest.mark.parametrize("path", ["/api/publish", "/api/unpublish", "/api/delete", "/api/purge"])
+def test_r1_a_principal_with_no_organisation_sees_an_unassigned_ark_as_missing(
+    as_principal, principal_of, db, world, unassigned, path
+):
+    """The write was already refused by assert_may_touch, but with 403, where a missing
+    ARK answers 404."""
+    cli = as_principal(principal_of(manager=None, scopes=_NO_ORG_SCOPES))
+    theirs = _call(cli, path, unassigned.ark)
+    nowhere = _call(cli, path, _NOWHERE)
+    assert theirs.status_code == 404, theirs.text
+    assert _masked(theirs, unassigned.ark) == _masked(nowhere, _NOWHERE)
+
+    upd = cli.put("/api/update", json={"ark": f"ark:{unassigned.ark}", "url": "https://x/1"})
+    upd_nowhere = cli.put("/api/update", json={"ark": f"ark:{_NOWHERE}", "url": "https://x/1"})
+    assert _masked(upd, unassigned.ark) == _masked(upd_nowhere, _NOWHERE)
+    db.expire_all()
+    row = db.get(Ark, unassigned.ark)
+    assert row is not None and row.published_at is None and row.url == ""
+
+
+def test_r1_a_principal_with_no_organisation_counts_nothing(db, world, unassigned, principal_of):
+    """A total leaks existence too."""
+    from arkhe.domain import stats
+
+    st = stats.ledger_stats(db, principal_of(manager=None, scopes={"ark:read"}))
+    assert st.arks == 0 and st.by_shoulder == []
+    # A NAAN administrator still sees the unassigned shoulder's reservation.
+    naan_admin = principal_of(authority=Authority.NAAN, scopes={"ark:read"})
+    assert stats.ledger_stats(db, naan_admin).reserved == 1
+
+
+def test_r1_a_principal_with_no_organisation_is_offered_no_shoulder(db, world, unassigned,
+                                                                    principal_of):
+    """The admin screen's shoulder choices go the same way."""
+    from arkhe.api.admin._common import _visible_shoulders
+
+    assert _visible_shoulders(db, principal_of(manager=None)) == []
+    assert [s.shoulder for s in _visible_shoulders(db, principal_of(manager=world["a"]))] == ["/a1"]
