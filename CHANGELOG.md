@@ -77,6 +77,15 @@ breaking in a system whose identifiers cannot be reissued.
   list labels them by the NAAN they reach and notes that the organisation's rules apply.
   If one of them was meant to be confined to a shoulder or an organisation, register an
   `authority=manager` client for that and revoke the old one.
+- **Publishing, withdrawing, deleting, purging and holding told an ARK out of reach
+  apart from one that does not exist** ([#20](https://github.com/RCOSDP/arkhe/issues/20)).
+  They fetched the row first and checked the reach afterwards, answering 403
+  (`ARKHE-1302`) for another organisation's ARK and 404 (`ARKHE-1401`) for a missing
+  one, so anyone could find out by trying whether a name was held elsewhere, reservations
+  that were never published included. They now look the row up within reach, the way
+  updates already did, and both get the same 404. **A client that tells these two cases
+  apart by status now sees 404 for both.** The screen's hold on an ARK went the same way;
+  the API's hold already looked rows up within reach.
 - **An organisation's `purge` left nothing in the audit log.** When 0.4.0 opened
   `purge` to anyone within reach, it counted the audit log among the bindings that
   remained, but the audit log records only principals that reach NAAN scope or wider.

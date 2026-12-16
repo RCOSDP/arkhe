@@ -20,7 +20,7 @@ from sqlalchemy import select
 from arkhe.auth.errors import Forbidden
 from arkhe.db.models import Ark, ArkChange, Authority, Naan, Shoulder
 from arkhe.domain import admin_ops as ops
-from arkhe.domain.authz import Invalid
+from arkhe.domain.authz import Invalid, NotFound
 from arkhe.domain.minting import mint
 from arkhe.domain.resolution import ArkRepository, Inflection, Outcome, resolve
 
@@ -239,7 +239,7 @@ def test_an_organisation_admin_cannot_hold_a_namespace(db, world, principal_of):
 def test_another_organisations_ark_cannot_be_held(db, world, minted, principal_of):
     """Holding is a way of touching a row, so it stops at the same reach."""
     other = principal_of(manager=world["b"])
-    with pytest.raises(Forbidden):
+    with pytest.raises(NotFound):
         ops.set_hold(db, other, kind="ark", key=minted.ark, until=_in(1), reason="stop it")
 
 
@@ -333,3 +333,30 @@ def test_all_three_models_can_be_held():
     depend on what it is."""
     for model in (Naan, Shoulder, Ark):
         assert {"hold_until", "hold_reason", "hold_by"} <= set(model.__table__.columns.keys())
+
+
+@pytest.mark.parametrize("release", ["", "1"])
+def test_r1_holding_another_organisations_ark_looks_like_holding_a_missing_one(
+    db, world, minted, principal_of, as_principal, release
+):
+    """Issue #20: the screen's hold fetched the row before checking the reach, so an
+    ARK out of reach answered differently from one that does not exist. The API's hold
+    already looked them up within reach first."""
+    nowhere = "99999/a1nosuchark"
+    other = principal_of(manager=world["b"])
+    with pytest.raises(NotFound) as theirs:
+        ops.set_hold(db, other, kind="ark", key=minted.ark, until=_in(1), reason="stop it")
+    with pytest.raises(NotFound) as missing:
+        ops.set_hold(db, other, kind="ark", key=nowhere, until=_in(1), reason="stop it")
+    assert str(theirs.value).replace(minted.ark, "…") == str(missing.value).replace(nowhere, "…")
+
+    cli = as_principal(other)
+    form = {"days": "1", "reason": "stop it", "release": release}
+    a = cli.post(f"/admin/arks/ark:/{minted.ark}/hold", data=form)
+    b = cli.post(f"/admin/arks/ark:/{nowhere}/hold", data=form)
+    assert a.status_code == 404, a.text[:300]
+    assert (a.status_code, a.text.replace(minted.ark, "…")) == (
+        b.status_code, b.text.replace(nowhere, "…")
+    )
+    db.expire_all()
+    assert db.get(Ark, minted.ark).hold_until is None
