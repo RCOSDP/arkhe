@@ -76,6 +76,7 @@
         <td data-label="{{ t('cl.reach') }}">
           <span class="pill {{ c.authority }}">{{ t('au.' ~ c.authority) }}</span>
           <span class="dim">{{ c.scope_label }}</span>
+          {% if c.rules_from %}<span class="dim">{{ t('cl.rules_from').format(name=c.rules_from) }}</span>{% endif %}
         </td>
         <td class="mono dim" data-label="{{ t('cl.scope') }}">{{ c.allowed_scopes }}</td>
         {# This says whether the principal can get in rather than how many

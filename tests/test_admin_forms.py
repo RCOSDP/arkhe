@@ -13,6 +13,7 @@ import pytest
 
 from arkhe.db.models import Authority, Client, Manager, Naan, Shoulder
 from arkhe.domain import admin_ops as ops
+from arkhe.domain.authz import Forbidden
 
 # -------------------------- The commitment level, which the organisation declares
 
@@ -226,6 +227,111 @@ def test_no_credential_for_another_organisations_principal(
     cli = as_principal(principal_of(manager=world["a"]))
     assert cli.get(f"/admin/client/{c.id}").status_code == 403
     assert cli.post(f"/admin/client/{c.id}/key", data={"kind": "api_key"}).status_code == 403
+
+
+def _legacy_wide(db, world, authority, client_id, naan="99999", manager=None):
+    """A wider principal written as registration used to allow it (Issue #19): with an
+    organisation's manager_id. Registration refuses this now, so the row is written
+    directly, as the migration may find it."""
+    from datetime import UTC, datetime, timedelta
+
+    c = Client(client_id=client_id, naan=naan, authority=authority,
+               manager_id=manager.id if manager is not None else None,
+               allowed_scopes="ark:mint ark:update",
+               expires_at=datetime.now(UTC) + timedelta(days=1))
+    db.add(c)
+    db.commit()
+    return c
+
+
+def test_an_organisation_cannot_issue_a_key_for_a_naan_wide_principal(
+    db, world, principal_of, as_principal
+):
+    """Issuing a credential hands over the client's reach. An organisation's
+    administrator holding the NAAN-wide principal's manager_id was enough to get a
+    NAAN-wide key; the tier is compared as well now."""
+    c = _legacy_wide(db, world, "naan", "wide-in-a", manager=world["a"])
+    org_admin = principal_of(manager=world["a"])
+    with pytest.raises(Forbidden):
+        ops.issue_credential(db, org_admin, client_pk=c.id)
+    with pytest.raises(Forbidden):
+        ops.set_client_active(db, org_admin, client_pk=c.id, active=False)
+
+    cli = as_principal(org_admin)
+    assert "wide-in-a" not in cli.get("/admin/clients").text
+    assert cli.get(f"/admin/client/{c.id}").status_code == 403
+    assert cli.post(f"/admin/client/{c.id}/key", data={"kind": "api_key"}).status_code == 403
+    assert cli.post(f"/admin/client/{c.id}/active", data={"active": ""}).status_code == 403
+    db.expire_all()
+    assert db.get(Client, c.id).active
+    assert not db.get(Client, c.id).credentials
+
+
+def test_a_naan_administrator_cannot_issue_a_key_for_the_system_administrator(
+    db, world, root, principal_of
+):
+    """The same rule one tier up: NAAN level reaches its NAAN, not every NAAN."""
+    sysc = _legacy_wide(db, world, "system", "sys-in-99999")
+    with pytest.raises(Forbidden):
+        ops.issue_credential(db, principal_of(authority=Authority.NAAN), client_pk=sysc.id)
+    # The system administrator still manages both.
+    wide = _legacy_wide(db, world, "naan", "wide-ok")
+    assert ops.issue_credential(db, root, client_pk=sysc.id).secret
+    assert ops.issue_credential(db, principal_of(authority=Authority.NAAN),
+                                client_pk=wide.id).secret
+
+
+def test_an_organisations_mechanism_rule_still_binds_a_wider_principal_it_holds(
+    db, world, root
+):
+    """Why the migration leaves manager_id on these rows (PR #22 review).
+
+    The NAAN allows API keys, organisation A allows only OIDC, and a NAAN-wide principal
+    registered under A holds an API key. The key is refused while the organisation is
+    on the row; clearing manager_id would fall back to the NAAN's rule and let it in.
+    """
+    from arkhe.auth import apikey
+    from arkhe.auth.errors import AuthError
+    from arkhe.db.models import Credential, CredentialKind
+
+    db.get(Naan, "99999").allowed_auth = "apikey oidc"
+    db.get(Manager, world["a"].id).allowed_auth = "oidc"
+    c = _legacy_wide(db, world, "naan", "wide-oidc-only", manager=world["a"])
+    raw, prefix, hashed = apikey.generate_key()
+    db.add(Credential(client_pk=c.id, kind=CredentialKind.API_KEY.value,
+                      prefix=prefix, hashed=hashed))
+    db.commit()
+    with pytest.raises(AuthError):
+        apikey.authenticate(db, raw)
+
+    # The organisation's rule is what refused it: without the organisation, it passes.
+    c.manager = None
+    db.commit()
+    assert apikey.authenticate(db, raw).authority == "naan"
+
+
+def test_a_naan_administrator_sees_a_wider_principal_by_its_reach(
+    db, world, principal_of, as_principal
+):
+    """The list labels a NAAN-wide principal by the NAAN it reaches, not by the
+    organisation still on the row, and says that organisation's rules apply."""
+    _legacy_wide(db, world, "naan", "wide-labelled", manager=world["a"])
+    page = as_principal(principal_of(authority=Authority.NAAN)).get("/admin/clients?lang=en")
+    row = page.text.split("wide-labelled", 1)[1].split("</tr>", 1)[0]
+    assert "99999 · org A" not in row
+    assert "org A&#39;s rules apply" in row or "org A's rules apply" in row
+
+
+def test_an_organisation_still_manages_its_own_principals(
+    db, world, root, principal_of, as_principal
+):
+    """The negative cases above must not take the ordinary one with them."""
+    c = ops.register_client(db, root, client_id="mine", naan="99999",
+                            manager_id=world["a"].id, scopes="ark:mint")
+    db.commit()
+    cli = as_principal(principal_of(manager=world["a"]))
+    assert "mine" in cli.get("/admin/clients").text
+    assert ops.issue_credential(db, principal_of(manager=world["a"]), client_pk=c.id).secret
 
 
 def test_revoking_keeps_the_row(db, world, root, principal_of, as_principal):

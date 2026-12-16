@@ -75,6 +75,40 @@ def require_manager(session: Session, p: Principal, manager: Manager) -> None:
         raise Forbidden("this organisation is out of this principal's reach")
 
 
+#: The tiers in order of reach, for comparing one principal's reach with another's.
+_TIER_RANK = {Authority.MANAGER.value: 0, Authority.NAAN.value: 1, Authority.SYSTEM.value: 2}
+
+
+def manageable_tiers(p: Principal) -> list[str]:
+    """The authorities whose principals p may manage: its own tier and the ones below.
+
+    Issuing a credential hands over the client's reach, so whoever may issue one has to
+    reach at least as far. register_client already refuses to create a principal wider
+    than its creator; this keeps the same rule for every operation that follows.
+    """
+    mine = _TIER_RANK.get(p.authority, 0)
+    return [a for a, rank in _TIER_RANK.items() if rank <= mine]
+
+
+def client_in_reach(p: Principal, client: Client) -> bool:
+    """Whether p may manage this principal. Decided here and nowhere else.
+
+    The organisation alone is not enough: an authority=naan principal could carry an
+    organisation's manager_id (Issue #19 registration filled it in from the shoulder),
+    and that organisation's administrator could then issue a NAAN-wide key.
+    """
+    if not p.reaches_naan(client.naan):
+        return False
+    if client.authority not in manageable_tiers(p):
+        return False
+    return p.is_naan_wide or client.manager_id == p.manager_id
+
+
+def _require_client(p: Principal, client: Client, what: str = "principal") -> None:
+    if not client_in_reach(p, client):
+        raise Forbidden(f"this {what} is out of this administrator's reach")
+
+
 # --------------------------------------------------------------------- NAAN
 
 
@@ -583,6 +617,21 @@ def register_client(
     returns, such as an email address or an eppn.
     """
     _require_naan(p, naan)
+    target = Authority(authority)
+    if shoulder_id is not None and target is not Authority.MANAGER:
+        # A pin narrows an organisation's reach; above the organisation there is nothing
+        # for it to narrow, and the reach checks never look at it there. Accepting it
+        # would hand out a NAAN-wide key that the ledger lists as pinned.
+        raise Invalid(
+            {"shoulder_id": "only an authority=manager principal can be pinned to a shoulder"}
+        )
+    if manager_id is not None and target is not Authority.MANAGER:
+        # The same goes for the organisation. On a wider principal it narrows nothing,
+        # yet it puts the principal in that organisation's hands: listed to its
+        # administrator, counted against its quota and stopped when it departs.
+        raise Invalid(
+            {"manager_id": "only an authority=manager principal belongs to an organisation"}
+        )
     if shoulder_id is not None:
         # A shoulder already determines the organisation. Requiring both separately
         # produces principals with only one filled in, which are refused at the door,
@@ -599,7 +648,6 @@ def register_client(
             raise Invalid(
                 {"shoulder_id": "the shoulder's organisation and the manager disagree"}
             )
-    target = Authority(authority)
     if target is Authority.SYSTEM:
         _require_system(p)
     elif target is Authority.NAAN and not p.is_naan_wide:
@@ -663,9 +711,7 @@ def issue_credential(
     client = session.get(Client, client_pk)
     if client is None:
         raise NotFound({"client": client_pk})
-    _require_naan(p, client.naan)
-    if not p.is_naan_wide and client.manager_id != p.manager_id:
-        raise Forbidden("this principal is out of this administrator's reach")
+    _require_client(p, client)
     if client.subject_type != Subject.MACHINE:
         # A person's identity is vouched for elsewhere. A credential held here would
         # still work after the account was disabled there.
@@ -712,9 +758,7 @@ def set_password(session: Session, p: Principal, *, client_pk: int, password: st
     client = session.get(Client, client_pk)
     if client is None:
         raise NotFound({"client": client_pk})
-    _require_naan(p, client.naan)
-    if not p.is_naan_wide and client.manager_id != p.manager_id:
-        raise Forbidden("this principal is out of this administrator's reach")
+    _require_client(p, client)
     if client.subject_type != Subject.PERSON:
         raise Invalid({"subject_type": "only a person can have a password"})
 
@@ -763,9 +807,7 @@ def set_client_active(
     client = session.get(Client, client_pk)
     if client is None:
         raise NotFound({"client": client_pk})
-    _require_naan(p, client.naan)
-    if not p.is_naan_wide and client.manager_id != p.manager_id:
-        raise Forbidden("this principal is out of this administrator's reach")
+    _require_client(p, client)
     if active and client.manager_id is not None:
         manager = session.get(Manager, client.manager_id)
         if manager is not None and not manager.active:
@@ -784,9 +826,7 @@ def revoke_credential(session: Session, p: Principal, *, credential_id: int) -> 
     if cred is None:
         raise NotFound({"credential": credential_id})
     client = cred.client
-    _require_naan(p, client.naan)
-    if not p.is_naan_wide and client.manager_id != p.manager_id:
-        raise Forbidden("this credential is out of this administrator's reach")
+    _require_client(p, client, "credential")
     cred.active = False
     cred.expires_at = cred.expires_at or datetime.now(UTC)
     audit(session, p, "revoke_credential", client.client_id, credential=credential_id)

@@ -52,6 +52,31 @@ breaking in a system whose identifiers cannot be reissued.
   `arkhe shoulder list` shows `99999/r7`. All three are now accepted; a NAAN written in
   the request has to be the shoulder's own, and naming it also settles a shoulder spelt
   the same under several NAANs for the system administrator.
+- **A principal above the organisation could be registered as pinned to a shoulder,
+  and the pin did nothing** ([#19](https://github.com/RCOSDP/arkhe/issues/19)).
+  Registration accepted `shoulder_id` with `authority=naan` or `system`, but the reach
+  checks let such a principal through before they look at a pin, so it reached every
+  shoulder under the NAAN while the ledger listed it as pinned. A pin is defined only for
+  `authority=manager`, and registration now refuses it anywhere else.
+- **An organisation's administrator could issue a key for a NAAN-wide principal**
+  ([#22](https://github.com/RCOSDP/arkhe/pull/22)). Registering such a principal with a
+  shoulder also filled in that shoulder's organisation, and a NAAN administrator could
+  give it a `manager_id` directly. Issuing a credential, stopping a principal, setting a
+  password and revoking a credential checked only the organisation, so that
+  organisation's administrator saw the principal and could issue it a key reaching the
+  whole NAAN; the principal also counted against the organisation's quota and stopped
+  when the organisation departed. These operations, the client list and the client page
+  now also require the administrator's tier to be at least the principal's
+  (`admin_ops.client_in_reach`), which keeps a NAAN administrator off the system
+  administrator's principals too. Registration refuses `manager_id` on anything but
+  `authority=manager`. **Upgrading clears `shoulder_id` on `authority=naan` and `system`
+  principals** (migration `c1f8e63a2d47`): their reach does not change, since the pin was
+  never applied. Their `manager_id` is kept: on these principals it only tightens (the
+  organisation's allowed mechanisms, its quota, and stopping on departure), and clearing
+  it would let an API key the organisation had ruled out authenticate again. The client
+  list labels them by the NAAN they reach and notes that the organisation's rules apply.
+  If one of them was meant to be confined to a shoulder or an organisation, register an
+  `authority=manager` client for that and revoke the old one.
 - **An organisation's `purge` left nothing in the audit log.** When 0.4.0 opened
   `purge` to anyone within reach, it counted the audit log among the bindings that
   remained, but the audit log records only principals that reach NAAN scope or wider.

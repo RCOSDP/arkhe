@@ -85,3 +85,39 @@ def test_the_migrated_schema_matches_the_models(tmp_path):
         assert want == got, (
             f"{table}: columns differ (missing {want - got}, unexpected {got - want})"
         )
+
+
+def test_a_pin_above_the_organisation_is_cleared_and_others_are_kept(tmp_path):
+    """Issue #19: authority=naan and system never honoured shoulder_id.
+
+    Clearing it leaves their reach where it already was. manager_id stays: on a wider
+    principal it only tightens (the organisation's allowed mechanisms, quota and
+    departure), and clearing it would let an API key the organisation had ruled out
+    authenticate again. A manager's pin is the one that works, and it must survive the
+    migration untouched.
+    """
+    import sqlalchemy as sa
+
+    url = f"sqlite:///{tmp_path / 'pins.db'}"
+    assert _alembic("upgrade", "b9d4a17c3e85", url=url).returncode == 0
+    engine = sa.create_engine(url)
+    with engine.begin() as c:
+        # SQLite does not enforce the foreign keys here, so the rows can name
+        # organisation 3 and shoulder 7 without the rows behind them.
+        for cid, authority in (("bg", "naan"), ("root", "system"), ("repo", "manager")):
+            c.execute(
+                sa.text(
+                    "INSERT INTO client (client_id, naan, manager_id, subject_type,"
+                    " authority, shoulder_id, allowed_scopes, active, label, created_at)"
+                    " VALUES (:cid, '99999', 3, 'machine', :a, 7, 'ark:mint', 1, '',"
+                    " '2026-12-15 00:00:00')"
+                ),
+                {"cid": cid, "a": authority},
+            )
+
+    up = _alembic("upgrade", "head", url=url)
+    assert up.returncode == 0, up.stderr[-3000:]
+    with engine.connect() as c:
+        rows = c.execute(sa.text("SELECT client_id, manager_id, shoulder_id FROM client"))
+        pins = {cid: (m, sh) for cid, m, sh in rows}
+    assert pins == {"bg": (3, None), "root": (3, None), "repo": (3, 7)}

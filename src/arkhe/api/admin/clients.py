@@ -32,6 +32,7 @@ from arkhe.api.admin._common import (
 )
 from arkhe.auth.principal import Principal
 from arkhe.db.models import (
+    Authority,
     Client,
     Manager,
     UnknownSubject,
@@ -80,6 +81,8 @@ def clients(
         stmt = stmt.where(Client.naan == principal.naan)
     if not principal.is_naan_wide:
         stmt = stmt.where(Client.manager_id == principal.manager_id)
+    # Nobody is listed whom the screen would then refuse to manage (ops.client_in_reach).
+    stmt = stmt.where(Client.authority.in_(ops.manageable_tiers(principal)))
     term = q.strip()
     if term:
         stmt = stmt.where(Client.client_id.ilike(f"%{term}%") | Client.label.ilike(f"%{term}%"))
@@ -91,7 +94,14 @@ def clients(
         c.live_credentials = sum(1 for x in c.credentials if x.active)
         c.dead_credentials = sum(1 for x in c.credentials if not x.active)
         c.entry = _entry_route(c, cfg)
-        if c.shoulder is not None:
+        c.rules_from = ""
+        if c.authority != Authority.MANAGER:
+            # Labelled by what it reaches. An organisation left on the row from before
+            # registration refused it (Issue #19) narrows nothing, but its rules still
+            # bind when authenticating, so it is named as that and not as the reach.
+            c.scope_label = c.naan or "every NAAN"
+            c.rules_from = c.manager.name if c.manager is not None else ""
+        elif c.shoulder is not None:
             c.scope_label = f"{c.naan}{c.shoulder.shoulder}"
         elif c.manager is not None:
             c.scope_label = f"{c.naan} · {c.manager.name}"
@@ -125,9 +135,7 @@ def _reachable_client(
     c = session.get(Client, client_id)
     if c is None:
         raise _refuse(request, "e.out_of_reach_client")
-    if not principal.reaches_naan(c.naan):
-        raise _refuse(request, "e.out_of_reach_client")
-    if not principal.is_naan_wide and c.manager_id != principal.manager_id:
+    if not ops.client_in_reach(principal, c):
         raise _refuse(request, "e.out_of_reach_client")
     return c
 

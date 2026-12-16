@@ -116,7 +116,7 @@ JA: dict[str, str] = {
                        "既定は機械（API キーで名乗る）。**管理画面に人としてログインさせるなら"
                        "`--person`** を付け、client_id には認可サーバが返す識別子"
                        "（メールや eppn）を入れる。",
-    "client.add.shoulder": "この shoulder に固定する",
+    "client.add.shoulder": "この shoulder に固定する（authority=manager のときだけ）",
     "client.add.scopes": "空白区切り",
     "client.add.person": "人の主体として登録する（外部ログイン専用。資格情報を持てない）",
     "client.add.authority": "manager / naan / system",
@@ -342,7 +342,7 @@ EN: dict[str, str] = {
                        "**To let a person sign in to the admin interface, pass `--person`** "
                        "and put in client_id whatever the authorization server returns "
                        "(an email address, an eppn).",
-    "client.add.shoulder": "pin it to this shoulder",
+    "client.add.shoulder": "pin it to this shoulder (authority=manager only)",
     "client.add.scopes": "space separated",
     "client.add.person": "register as a person (external login only; holds no credentials)",
     "client.add.authority": "manager / naan / system",
